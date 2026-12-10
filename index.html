@@ -85,6 +85,22 @@
 
     main { padding: 12px 14px; max-width: 440px; margin: 0 auto; }
 
+    .edit-banner {
+      background: var(--waffle);
+      border: 2px solid var(--navy);
+      box-shadow: 0 3px 0 var(--navy);
+      border-radius: 16px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      color: var(--navy);
+      font-size: 0.88rem;
+    }
+
     .section-title {
       font-family: 'Fredoka', sans-serif;
       font-size: 0.92rem;
@@ -349,7 +365,7 @@
       font-size: 1.25rem;
       color: var(--navy);
     }
-    .hidden { display: none; }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
@@ -362,8 +378,13 @@
   </header>
 
   <main>
-    <!-- VISTA 1: TOMAR ORDEN -->
+    <!-- VISTA 1: TOMAR / EDITAR ORDEN -->
     <section id="view-pos">
+      <div id="edit-banner" class="edit-banner hidden">
+        <span id="edit-banner-text">✏️ Editando comanda</span>
+        <button class="secondary-btn" style="background:#fff;" onclick="cancelOrderEdit()">✕ Cancelar</button>
+      </div>
+
       <div class="grid-2" style="margin-top:4px;">
         <button class="btn-item active" id="mode-now" onclick="setOrderMode('Inmediato')">
           <span>⚡ Orden Ahora</span>
@@ -428,7 +449,7 @@
       <!-- TICKET ACTUAL -->
       <div id="cart-panel" class="panel" style="margin-top:16px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <strong style="font-family:'Fredoka',sans-serif;font-size:1.05rem;">🛍️ Pedido actual</strong>
+          <strong id="cart-panel-title" style="font-family:'Fredoka',sans-serif;font-size:1.05rem;">🛍️ Pedido actual</strong>
           <button class="secondary-btn" onclick="clearCart()">Limpiar</button>
         </div>
         <div id="cart-list" style="margin-top:8px;font-size:0.9rem;color:var(--muted);">Aún no agregas productos.</div>
@@ -448,7 +469,7 @@
         </div>
 
         <div id="saldo-texto" style="margin-top:8px;font-size:0.86rem;font-weight:700;color:var(--pink-dark);"></div>
-        <button class="primary-btn" onclick="submitOrder()">✨ Guardar Comanda</button>
+        <button class="primary-btn" id="submit-order-btn" onclick="submitOrder()">✨ Guardar Comanda</button>
       </div>
     </section>
 
@@ -521,8 +542,9 @@
       </div>
       <div id="modal-body" style="margin-top:10px;font-size:0.88rem;"></div>
       <div class="row" style="margin-top:14px;">
-        <button class="secondary-btn" style="flex:1;padding:10px;" onclick="copyOrderTicket()">📋 Copiar</button>
-        <button class="primary-btn" style="flex:1;margin-top:0;padding:10px;" id="modal-deliver-btn">✅ Entregado</button>
+        <button class="secondary-btn" style="padding:10px;" onclick="copyOrderTicket()">📋 Copiar</button>
+        <button class="secondary-btn" style="padding:10px;background:var(--waffle);" id="modal-edit-btn">✏️ Editar</button>
+        <button class="primary-btn mint-btn" style="flex:1;margin-top:0;padding:10px;" id="modal-deliver-btn">✅ Entregado</button>
       </div>
     </div>
   </div>
@@ -570,7 +592,8 @@
       cart: [],
       orders: JSON.parse(localStorage.getItem("sr_orders") || "[]"),
       expenses: JSON.parse(localStorage.getItem("sr_expenses") || "[]"),
-      draft: null
+      draft: null,
+      editingOrderId: null
     };
 
     let activeModalOrderId = null;
@@ -672,6 +695,78 @@
       document.getElementById("mode-prog").classList.toggle("active", mode === "Programado");
       document.getElementById("prog-box").classList.toggle("hidden", mode !== "Programado");
       renderCartSummary();
+    }
+
+    function updateEditUI() {
+      const isEditing = Boolean(state.editingOrderId);
+      const banner = document.getElementById("edit-banner");
+      const bannerText = document.getElementById("edit-banner-text");
+      const cartTitle = document.getElementById("cart-panel-title");
+      const submitBtn = document.getElementById("submit-order-btn");
+
+      banner.classList.toggle("hidden", !isEditing);
+      if (isEditing) {
+        bannerText.textContent = `✏️ Editando comanda ${state.editingOrderId}`;
+        cartTitle.textContent = `✏️ Editando ${state.editingOrderId}`;
+        submitBtn.textContent = "💾 Guardar Cambios";
+        submitBtn.classList.add("waffle-btn");
+      } else {
+        cartTitle.textContent = "🛍️ Pedido actual";
+        submitBtn.textContent = "✨ Guardar Comanda";
+        submitBtn.classList.remove("waffle-btn");
+      }
+    }
+
+    function startEditOrder(id) {
+      const order = state.orders.find(x => x.id === id);
+      if (!order) return;
+
+      closeOrderModal();
+      closeCustomizer();
+
+      state.editingOrderId = order.id;
+      const items = getOrderItems(order);
+      state.cart = items.map(it => ({
+        name: it.name,
+        price: Number(it.price || 0),
+        untables: [...(it.untables || [])],
+        toppings: [...(it.toppings || [])],
+        special: [...(it.special || [])],
+        choco: Boolean(it.choco)
+      }));
+
+      const mode = order.tipo_pedido === "Programado" ? "Programado" : "Inmediato";
+      setOrderMode(mode);
+
+      document.getElementById("hora-prog").value = mode === "Programado"
+        ? normalizeScheduledTime(order.hora_programada)
+        : "";
+      document.getElementById("anticipo-input").value = mode === "Programado"
+        ? (order.anticipo ?? 0)
+        : "";
+      document.getElementById("cliente-input").value = order.cliente || "";
+      document.getElementById("pago-select").value = order.metodo_pago || "Efectivo";
+      document.getElementById("efectivo-recibido").value = "";
+
+      updateEditUI();
+      renderCartSummary();
+      switchTab("pos");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function cancelOrderEdit() {
+      state.editingOrderId = null;
+      state.cart = [];
+      closeCustomizer();
+      setOrderMode("Inmediato");
+      document.getElementById("hora-prog").value = "";
+      document.getElementById("anticipo-input").value = "";
+      document.getElementById("cliente-input").value = "";
+      document.getElementById("pago-select").value = "Efectivo";
+      document.getElementById("efectivo-recibido").value = "";
+      updateEditUI();
+      renderCartSummary();
+      switchTab("orders");
     }
 
     function selectProduct(id) {
@@ -815,26 +910,57 @@
         return det ? `${i.name} [${det}]` : i.name;
       }).join(" · ");
 
-      const order = {
-        id: getNextConsecutiveId(),
-        timestamp_creacion: new Date().toISOString(),
-        timestamp_entrega: "",
-        tipo_pedido: state.mode,
-        hora_programada: state.mode === "Programado" ? horaProg : "",
-        cliente: document.getElementById("cliente-input").value.trim() || "Cliente 💖",
-        items: state.cart,
-        resumen,
-        total,
-        anticipo,
-        metodo_pago: document.getElementById("pago-select").value,
-        estado: state.mode === "Programado" ? "Programado" : "Pendiente"
-      };
+      const clienteNombre = document.getElementById("cliente-input").value.trim() || "Cliente 💖";
+      const metodoPago = document.getElementById("pago-select").value;
 
-      state.orders.unshift(order);
-      saveLocal();
-      syncPost({ action: "crear_comanda", comanda: order });
+      if (state.editingOrderId) {
+        const idx = state.orders.findIndex(x => x.id === state.editingOrderId);
+        if (idx !== -1) {
+          const prev = state.orders[idx];
+          const updatedOrder = {
+            ...prev,
+            tipo_pedido: state.mode,
+            hora_programada: state.mode === "Programado" ? horaProg : "",
+            cliente: clienteNombre,
+            items: [...state.cart],
+            resumen,
+            total,
+            anticipo,
+            metodo_pago: metodoPago,
+            estado: prev.estado === "Entregado"
+              ? "Entregado"
+              : (state.mode === "Programado" ? "Programado" : "Pendiente")
+          };
+          state.orders[idx] = updatedOrder;
+          saveLocal();
+          syncPost({ action: "editar_comanda", comanda: updatedOrder });
+        }
+        state.editingOrderId = null;
+        updateEditUI();
+      } else {
+        const order = {
+          id: getNextConsecutiveId(),
+          timestamp_creacion: new Date().toISOString(),
+          timestamp_entrega: "",
+          tipo_pedido: state.mode,
+          hora_programada: state.mode === "Programado" ? horaProg : "",
+          cliente: clienteNombre,
+          items: [...state.cart],
+          resumen,
+          total,
+          anticipo,
+          metodo_pago: metodoPago,
+          estado: state.mode === "Programado" ? "Programado" : "Pendiente"
+        };
+
+        state.orders.unshift(order);
+        saveLocal();
+        syncPost({ action: "crear_comanda", comanda: order });
+      }
 
       state.cart = [];
+      setOrderMode("Inmediato");
+      document.getElementById("hora-prog").value = "";
       document.getElementById("cliente-input").value = "";
       document.getElementById("anticipo-input").value = "";
       document.getElementById("efectivo-recibido").value = "";
@@ -929,8 +1055,9 @@
           </div>
 
           <div class="row" style="margin-top:10px;">
-            <button class="secondary-btn" style="padding:9px 12px;" onclick="openOrderModal('${o.id}')">🔍 Ficha</button>
-            <button class="primary-btn mint-btn" style="padding:9px;margin-top:0;flex:1;" onclick="markDelivered('${o.id}')">✅ Marcar Entregado</button>
+            <button class="secondary-btn" style="padding:9px 10px;" onclick="openOrderModal('${o.id}')">🔍 Ficha</button>
+            <button class="secondary-btn" style="padding:9px 10px;background:var(--waffle);" onclick="startEditOrder('${o.id}')">✏️ Editar</button>
+            <button class="primary-btn mint-btn" style="padding:9px;margin-top:0;flex:1;" onclick="markDelivered('${o.id}')">✅ Entregar</button>
           </div>
         </div>`;
       };
@@ -969,6 +1096,10 @@
           : `<div class="order-item-line"><div class="order-item-req">${o.resumen}</div></div>`
         }
       `;
+
+      document.getElementById("modal-edit-btn").onclick = () => {
+        startEditOrder(id);
+      };
 
       const delBtn = document.getElementById("modal-deliver-btn");
       delBtn.onclick = () => {
